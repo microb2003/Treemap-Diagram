@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Video Game Sales — Treemap</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;900&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --border: #2a2a3a;
+    --text: #e8e6f0;
+    --muted: #7a7890;
+    --accent: #c8b8ff;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    min-height: 100vh;
+    padding: 40px 24px 60px;
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(100,60,200,0.15) 0%, transparent 60%);
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 36px;
+  }
+
+  #title {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    font-weight: 900;
+    letter-spacing: -0.02em;
+    background: linear-gradient(135deg, #e8e6f0 30%, #c8b8ff 70%, #ff9eb5 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    line-height: 1.1;
+  }
+
+  #description {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.8rem;
+    color: var(--muted);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-top: 10px;
+  }
+
+  .divider {
+    width: 60px;
+    height: 2px;
+    background: linear-gradient(90deg, #c8b8ff, #ff9eb5);
+    margin: 16px auto 0;
+    border-radius: 2px;
+  }
+
+  #chart-container {
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+
+  #treemap-svg {
+    width: 100%;
+    display: block;
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .tile {
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+  }
+
+  .tile:hover { opacity: 0.78; }
+
+  .tile-label {
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 10px;
+    font-weight: 500;
+    fill: rgba(255,255,255,0.92);
+    pointer-events: none;
+  }
+
+  /* Legend */
+  #legend {
+    max-width: 1100px;
+    margin: 28px auto 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 22px;
+    justify-content: center;
+  }
+
+  .legend-entry {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .legend-item {
+    width: 14px;
+    height: 14px;
+    border-radius: 2px;
+    flex-shrink: 0;
+    display: block;
+  }
+
+  /* Tooltip */
+  #tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: rgba(12, 10, 22, 0.96);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px 16px;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 0.82rem;
+    color: var(--text);
+    max-width: 220px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.7), 0 0 0 1px rgba(200,184,255,0.08);
+    backdrop-filter: blur(8px);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    z-index: 100;
+  }
+
+  #tooltip.visible { opacity: 1; }
+
+  .tt-name {
+    font-weight: 500;
+    font-size: 0.92rem;
+    color: #fff;
+    margin-bottom: 4px;
+    line-height: 1.3;
+  }
+
+  .tt-cat {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 6px;
+  }
+
+  .tt-val {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.78rem;
+    color: var(--muted);
+  }
+
+  .tt-val span { color: #e8e6f0; font-weight: 500; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="title">Video Game Sales</h1>
+  <p id="description">Top-selling titles by platform — units in millions</p>
+  <div class="divider"></div>
+</header>
+
+<div id="chart-container">
+  <svg id="treemap-svg"></svg>
+</div>
+
+<div id="legend"></div>
+
+<div id="tooltip"></div>
+
+<script>
+const DATA_URL = "https://cdn.freecodecamp.org/testable-projects-fcc/data/tree_map/video-game-sales-data.json";
+
+const COLOR_PALETTE = [
+  "#7c5cbf", "#e05c7a", "#2e9e8a", "#d4813a", "#4a7fc1",
+  "#c45291", "#3caa6e", "#c9a020", "#5b8dd9", "#b05c3a",
+  "#6a9e3a", "#9b4fbc", "#3a8cb0", "#d46060", "#5ab070",
+  "#a06040", "#4070a0", "#80a030"
+];
+
+const svgEl = d3.select("#treemap-svg");
+const tooltip = document.getElementById("tooltip");
+const legendEl = document.getElementById("legend");
+
+const W = 1100, H = 660;
+svgEl.attr("viewBox", `0 0 ${W} ${H}`).attr("preserveAspectRatio", "xMidYMid meet");
+
+d3.json(DATA_URL).then(data => {
+  const root = d3.hierarchy(data)
+    .sum(d => d.value)
+    .sort((a, b) => b.value - a.value);
+
+  d3.treemap()
+    .size([W, H])
+    .paddingInner(2)
+    .paddingOuter(1)
+    (root);
+
+  const categories = [...new Set(root.leaves().map(d => d.data.category))];
+  const colorScale = d3.scaleOrdinal()
+    .domain(categories)
+    .range(COLOR_PALETTE);
+
+  // Cells
+  const cell = svgEl.selectAll("g.cell")
+    .data(root.leaves())
+    .enter()
+    .append("g")
+    .attr("class", "cell")
+    .attr("transform", d => `translate(${d.x0},${d.y0})`);
+
+  cell.append("rect")
+    .attr("class", "tile")
+    .attr("width", d => Math.max(0, d.x1 - d.x0))
+    .attr("height", d => Math.max(0, d.y1 - d.y0))
+    .attr("fill", d => colorScale(d.data.category))
+    .attr("rx", 1)
+    .attr("data-name", d => d.data.name)
+    .attr("data-category", d => d.data.category)
+    .attr("data-value", d => d.data.value)
+    .on("mousemove", function(event, d) {
+      tooltip.innerHTML = `
+        <div class="tt-name">${d.data.name}</div>
+        <div class="tt-cat">${d.data.category}</div>
+        <div class="tt-val">Sales: <span>${Number(d.data.value).toLocaleString()} M</span></div>
+      `;
+      tooltip.setAttribute("data-value", d.data.value);
+      tooltip.classList.add("visible");
+      const x = event.clientX + 16;
+      const y = event.clientY - 14;
+      tooltip.style.left = Math.min(x, window.innerWidth - 240) + "px";
+      tooltip.style.top = y + "px";
+    })
+    .on("mouseleave", () => tooltip.classList.remove("visible"));
+
+  // Clip paths for text
+  cell.append("clipPath")
+    .attr("id", (d, i) => `cp-${i}`)
+    .append("rect")
+    .attr("width", d => Math.max(0, d.x1 - d.x0))
+    .attr("height", d => Math.max(0, d.y1 - d.y0));
+
+  cell.append("text")
+    .attr("class", "tile-label")
+    .attr("clip-path", (d, i) => `url(#cp-${i})`)
+    .selectAll("tspan")
+    .data(d => {
+      const w = d.x1 - d.x0;
+      const h = d.y1 - d.y0;
+      const words = d.data.name.split(/\s+/);
+      const charLimit = Math.max(6, Math.floor(w / 6.2));
+      const lineLimit = Math.max(1, Math.floor(h / 13));
+      const lines = [];
+      let line = "";
+      words.forEach(word => {
+        const test = line ? line + " " + word : word;
+        if (test.length <= charLimit) {
+          line = test;
+        } else {
+          if (line) lines.push(line);
+          line = word.length > charLimit ? word.slice(0, charLimit - 1) + "…" : word;
+        }
+      });
+      if (line) lines.push(line);
+      return lines.slice(0, lineLimit);
+    })
+    .enter()
+    .append("tspan")
+    .attr("x", 4)
+    .attr("dy", (d, i) => i === 0 ? "1em" : "1.15em")
+    .text(d => d);
+
+  // Legend
+  categories.forEach(cat => {
+    const entry = document.createElement("div");
+    entry.className = "legend-entry";
+
+    const svgIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svgIcon.setAttribute("width", "14");
+    svgIcon.setAttribute("height", "14");
+    svgIcon.style.flexShrink = "0";
+
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("width", "14");
+    rect.setAttribute("height", "14");
+    rect.setAttribute("rx", "2");
+    rect.setAttribute("fill", colorScale(cat));
+    rect.setAttribute("class", "legend-item");
+
+    svgIcon.appendChild(rect);
+    entry.appendChild(svgIcon);
+
+    const label = document.createElement("span");
+    label.textContent = cat;
+    entry.appendChild(label);
+
+    legendEl.appendChild(entry);
+  });
+});
+</script>
+
+<script src="https://cdn.freecodecamp.org/testable-projects-fcc/v1/bundle.js"></script>
+</body>
+</html>
